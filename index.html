@@ -3576,6 +3576,15 @@ function updateOfflineBtnLabel(btn){
   } else {
     btn.innerHTML = `💾 ${isIT?'Scarica zona intorno a me':'Download area around me'}`;
   }
+  // Il segno di spunta vale solo se i riquadri sono davvero ancora nel telefono
+  if(info && 'caches' in window){
+    caches.open(TOPO_TILE_CACHE).then(c=>c.keys()).then(k=>{
+      if(!k.length && !btn.disabled){
+        try{ localStorage.removeItem('etna_offline_map_v1'); }catch(e){}
+        updateOfflineBtnLabel(btn);
+      }
+    }).catch(()=>{});
+  }
 }
 
 function lon2tile(lon,z){ return Math.floor((lon+180)/360 * Math.pow(2,z)); }

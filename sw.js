@@ -1,13 +1,22 @@
-const APP_VERSION = 'v44';
+const APP_VERSION = 'v45';
 const CACHE_NAME  = `etna-trails-${APP_VERSION}`;
 const TOPO_TILE_CACHE = 'etna-topo-tiles-v1';
-const STATIC = ['./index.html','./data.json','./manifest.json'];
+const STATIC = ['./index.html','./data.json','./manifest.json','./guida.html'];
+// Tracce dei sentieri: salvate subito, cosi' si aprono senza segnale anche se mai viste prima
+const TRACKS = ["./gpx/b4.gpx", "./gpx/r10.gpx", "./gpx/r23.gpx", "./gpx/r3.gpx", "./gpx/r5.gpx", "./gpx/r6.gpx", "./gpx/r9.gpx", "./gpx/s01.gpx", "./gpx/s02.gpx", "./gpx/s03.gpx", "./gpx/s04.gpx", "./gpx/s05.gpx", "./gpx/s06.gpx", "./gpx/s07.gpx", "./gpx/s08.gpx", "./gpx/s09.gpx", "./gpx/s10.gpx"];
+// Senza Leaflet l'app non parte: va salvato insieme all'app, non lasciato alla memoria del browser
+const LIBS = [
+  'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css',
+  'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js'
+];
+const LIB_HOSTS = ['cdnjs.cloudflare.com','fonts.googleapis.com','fonts.gstatic.com'];
 
 self.addEventListener('install', event => {
   event.waitUntil(
     caches.open(CACHE_NAME)
-      .then(c => c.addAll(STATIC))
-      .catch(e => console.warn('[SW install]', e))
+      .then(c => c.addAll(STATIC.concat(LIBS))
+        // una traccia mancante non deve bloccare l'installazione
+        .then(() => Promise.allSettled(TRACKS.map(t => c.add(t)))))
   );
   self.skipWaiting();
 });
@@ -52,6 +61,20 @@ self.addEventListener('fetch', event => {
     return;
   }
 
+  // ── Librerie e caratteri: versioni fisse, prima la copia salvata ──
+  if(LIB_HOSTS.includes(url.hostname)){
+    event.respondWith(
+      caches.match(event.request.url).then(hit => hit || fetch(event.request.url).then(response => {
+        if(response.ok){
+          const clone = response.clone();
+          event.waitUntil(caches.open(CACHE_NAME).then(c => c.put(event.request.url, clone)));
+        }
+        return response;
+      }).catch(() => new Response('', { status: 408 })))
+    );
+    return;
+  }
+
   // ── Bypass totale: altre risorse esterne — nessuna cache ────────
   const bypassHosts = [
     'tile.', 'tile-', 'arcgis.com', 'carto.com',  // altre mappe (satellite/dark)
@@ -63,9 +86,6 @@ self.addEventListener('fetch', event => {
     'skylinewebcams.com',       // webcam
     'images-webcams.',          // webcam cdn
     'etnamonitor.it',           // tremore
-    'fonts.googleapis.com',     // font
-    'fonts.gstatic.com',        // font
-    'cdnjs.cloudflare.com',     // leaflet
   ];
 
   if(bypassHosts.some(h => url.hostname.includes(h) || url.href.includes(h))) {
@@ -81,15 +101,21 @@ self.addEventListener('fetch', event => {
     url.pathname.endsWith('/') ||
     url.pathname.endsWith('data.json')
   ){
+    // Chiave senza "?v=...": l'app chiede data.json con un numero diverso a ogni
+    // apertura, e con l'indirizzo completo la copia salvata non si ritroverebbe mai.
+    const isData = url.pathname.endsWith('data.json');
+    const key = isData ? './data.json' : './index.html';
     event.respondWith(
       fetch(event.request, { cache: 'no-store' })
         .then(response => {
-          // Clona PRIMA di usare — evita "body already used"
-          const clone = response.clone();
-          caches.open(CACHE_NAME).then(c => c.put(event.request, clone));
+          if(response.ok){
+            // Clona PRIMA di usare — evita "body already used"
+            const clone = response.clone();
+            event.waitUntil(caches.open(CACHE_NAME).then(c => c.put(key, clone)));
+          }
           return response;
         })
-        .catch(() => caches.match(event.request).then(cached => cached || caches.match('./index.html')))
+        .catch(() => caches.match(key))
     );
     return;
   }
